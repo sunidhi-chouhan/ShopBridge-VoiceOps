@@ -1,0 +1,50 @@
+{
+  "voice": "Kore",
+  "style": "",
+  "scenes": [
+    {
+      "id": "c1_problem",
+      "card": true,
+      "title": "The problem",
+      "text": "Meera runs her shop from a noisy godown. Every update means stopping to type, so orders slip and buyers wait."
+    },
+    {
+      "id": "c2_feedback",
+      "card": true,
+      "title": "The feedback",
+      "text": "Reviewers said voice-to-database is standard, and asked for a proactive co-pilot, with real proof. Here's what we built."
+    },
+    {
+      "id": "a1_copilot",
+      "title": "A proactive co-pilot",
+      "text": "Gemini now thinks ahead. From her own sales it predicts stockouts, late dispatches and stuck parcels, and mines chats for product insights. It even speaks first."
+    },
+    {
+      "id": "a3_reroute",
+      "title": "One sentence, real action",
+      "text": "A parcel is stuck. She asks to re-book it."
+    },
+    {
+      "id": "a4_correction",
+      "title": "Corrections in noise",
+      "text": "With a TV on, she holds to talk, and corrects herself mid-sentence."
+    },
+    {
+      "id": "a5_refund",
+      "title": "Refunds need a tap",
+      "text": "Refunds are critical: a spoken yes is refused."
+    },
+    {
+      "id": "c3_proof",
+      "card": true,
+      "title": "Measured",
+      "text": "Tested on her own voice and shop noise: one hundred ninety six recordings, zero wrong changes, ninety three percent right with a TV on, replies in point six seconds, twenty four paise each."
+    },
+    {
+      "id": "c4_close",
+      "card": true,
+      "title": "ShopBridge VoiceOps",
+      "text": "Gemini proposes. Rules decide. Humans approve."
+    }
+  ]
+}

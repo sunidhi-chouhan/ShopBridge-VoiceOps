@@ -12,7 +12,7 @@ const keys = [env.GEMINI_API_KEY, env.GEMINI_API_KEY_BACKUP, ...Array.from({ len
 if (!keys.length) { console.error("No Gemini key in .env"); process.exit(1); }
 const MODELS = (process.env.TTS_MODELS || "gemini-3.8-flash-tts,gemini-2.5-flash-preview-tts").split(",");
 
-const cfg = JSON.parse(readFileSync("scripts/video/narration.json", "utf8"));
+const cfg = JSON.parse(readFileSync(process.env.NARRATION || "scripts/video/narration.json", "utf8"));
 const force = process.argv.includes("--force");
 const only = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 mkdirSync("video-build/narration", { recursive: true });

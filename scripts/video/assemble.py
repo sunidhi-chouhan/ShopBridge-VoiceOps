@@ -40,15 +40,16 @@ FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 WORK = os.path.abspath("video-build/assemble")
 os.makedirs(WORK, exist_ok=True)
-NARR = {s["id"]: s for s in json.load(open("scripts/video/narration.json"))["scenes"]}
+NARRATION = os.environ.get("NARRATION", "scripts/video/narration.json")
+NARR = {s["id"]: s for s in json.load(open(NARRATION))["scenes"]}
 
 # ---------------------------------------------------------------------------
 # Gap narration: silences longer than GAP_S are explained with a short spoken line
 # ---------------------------------------------------------------------------
 GAP_S = 5.0
-MAX_SILENCE_S = 4.8   # silences still longer than this after explanations are shortened
-KEEP_SILENCE_S = 2.0  # to this many seconds
-STATIC_FRAME_S = 1.5  # a frame held longer than this counts as a still screen
+MAX_SILENCE_S = float(os.environ.get("MAX_SILENCE_S", 4.8))   # silences still longer than this after explanations are shortened
+KEEP_SILENCE_S = float(os.environ.get("KEEP_SILENCE_S", 2.0))  # to this many seconds
+STATIC_FRAME_S = float(os.environ.get("STATIC_FRAME_S", 1.5))  # a frame held longer than this counts as a still screen
 GAP_DIR = os.path.abspath("video-build/gap-narration")
 os.makedirs(GAP_DIR, exist_ok=True)
 ENV = {}
@@ -58,7 +59,7 @@ for line in open(".env"):
         ENV[k.strip()] = v.strip().strip("'\"")
 KEYS = [ENV.get("GEMINI_API_KEY"), ENV.get("GEMINI_API_KEY_BACKUP")] + [ENV.get(f"GEMINI_API_KEY_BACKUP_{i}") for i in range(2, 10)]
 KEYS = [k for k in KEYS if k]
-VOICE = json.load(open("scripts/video/narration.json")).get("voice", "Kore")
+VOICE = json.load(open(NARRATION)).get("voice", "Kore")
 TTS_MODELS = ["gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"]
 
 
@@ -345,8 +346,10 @@ def build_scene(r, sid, index):
 
     # Overlays: scene title for 4 s, "sped up" label, disclosure line.
     title = NARR.get(sid, {}).get("title", sid)
-    draws = [
-        "drawtext=fontfile=" + FONT + ":text='Live recording · seller voice\\: real · agent\\: Gemini Live, unedited · narration\\: Gemini TTS':fontcolor=white@0.85:fontsize=18:box=1:boxcolor=black@0.45:boxborderw=8:x=w-tw-24:y=h-40",
+    is_card = NARR.get(sid, {}).get("card", False)
+    disclosure = os.environ.get("DISCLOSURE", "Live recording · seller voice\\: real · agent\\: Gemini Live, unedited · narration\\: Gemini TTS")
+    draws = [] if is_card else [
+        "drawtext=fontfile=" + FONT + f":text='{disclosure}':fontcolor=white@0.85:fontsize=18:box=1:boxcolor=black@0.45:boxborderw=8:x=w-tw-24:y=h-40",
     ]
     for a, b, sp in cuts:
         if sp not in (0, 1.0):
@@ -370,11 +373,19 @@ def build_scene(r, sid, index):
             static.append((t_out, t_out + dur))
         t_out += dur
     cuts_out = []
-    for gs, ge in keep_gaps:
-        for sa, sb in static:
-            a_, b_ = max(gs, sa) + 0.6, min(ge, sb) - 0.4
-            if b_ - a_ > 0.5:
+    if os.environ.get("COMPRESS_ALL") == "1":
+        # Tight edit (short submission video): every pause longer than MAX_SILENCE_S shrinks to KEEP_SILENCE_S,
+        # even while the screen moves (a light jump cut); speech is never cut.
+        for gs, ge in keep_gaps:
+            a_, b_ = gs + KEEP_SILENCE_S / 2, ge - KEEP_SILENCE_S / 2
+            if b_ - a_ > 0.15:
                 cuts_out.append((a_, b_))
+    else:
+        for gs, ge in keep_gaps:
+            for sa, sb in static:
+                a_, b_ = max(gs, sa) + 0.6, min(ge, sb) - 0.4
+                if b_ - a_ > 0.5:
+                    cuts_out.append((a_, b_))
     # Dead time at a scene's edges (navigation before the narration, waiting after the last sound): keep 1 s / 1.5 s.
     smp = array.array("h", filled)
     loud = [i / 10 for i in range(0, int(total * 10)) if max((abs(x) for x in smp[int(i / 10 * RATE):int(i / 10 * RATE) + RATE // 10][::16]), default=0) > 1200]
@@ -383,8 +394,30 @@ def build_scene(r, sid, index):
             cuts_out.append((0.2, loud[0] - 1.0))
         if total - loud[-1] > 2.0:
             cuts_out.append((loud[-1] + 1.5, total - 0.05))
+    if os.environ.get("CUT_ACKS") == "1":
+        # Drop the agent's short acknowledgement ("Ji, dekhta hoon") when its read-back or answer follows at once.
+        smp2 = array.array("h", filled)
+        quiet = silent_gaps(smp2, 0.3)
+        speech, cur = [], 0.0
+        for gs, ge in quiet:
+            if gs > cur + 0.05:
+                speech.append((cur, gs))
+            cur = ge
+        if cur < total - 0.05:
+            speech.append((cur, total))
+        for e in ev:
+            if e["type"] != "release":
+                continue
+            rt = out_time(e["t"])
+            after = [sp for sp in speech if sp[0] >= rt + 0.3]
+            if len(after) >= 2:
+                (s1, e1), (s2, _) = after[0], after[1]
+                if e1 - s1 < 2.2 and s2 - e1 < 1.6:
+                    cuts_out.append((s1 - 0.1, s2 - 0.15))
     cuts_out.sort()
     title_draw = "drawtext=fontfile=" + FONT_BOLD + f":text='{esc(title)}':fontcolor=white:fontsize=40:box=1:boxcolor=0x1d1712@0.82:boxborderw=22:x=56:y=h-160:enable='between(t,0.3,4.3)'"
+    if is_card:
+        title_draw = "null"
     if True:  # final pass: trims (if any) and the scene title, drawn on the trimmed clip
         keep, cursor_s = [], 0.0
         for cut_a, cut_b in cuts_out:
