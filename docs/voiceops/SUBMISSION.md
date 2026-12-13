@@ -4,6 +4,34 @@
 Items marked **[MEASURED]** come from this repo's own runs (see `SCENARIO_RESULTS.md` and the Overview tab). Items marked
 **[ASSUMPTION]** are inputs you should replace with your own field data. Nothing here is a made-up performance claim.
 
+## Gemini on Google Cloud: how the enterprise stack is used
+
+Every model call runs on **Gemini through Vertex AI in our own Google Cloud project** (`asia-south1`, Mumbai), next to the app
+on Cloud Run and the data in Cloud SQL. API keys remain only as a fallback.
+
+| Gemini capability | Where it is used | Code |
+|---|---|---|
+| **Gemini Live on Vertex AI** (`gemini-3.8-live`, native audio, bidirectional streaming) | The seller's voice agent: Hindi, Hinglish, Tamil/Tanglish and English, with mid-sentence corrections and barge-in | `server/voiceops/live.ts` |
+| **Function calling** | The voice agent's tools (orders, returns, stock, offers, messages, purchase orders, refunds, undo), declared by the orchestrator; Gemini proposes calls, the server decides | `server/voiceops/orchestrator.ts` |
+| **Agentic design: multi-agent team** | A Supervisor plans with Gemini and hands work to Operations-monitor, Customer-comms, Inventory and Support-triage agents; every step is stored and drawn live | `server/agents/team.ts` |
+| **Reasoning trace on every proposal** | Facts, each rule checked, verdict and a plain-language "why": Gemini proposes, rules decide | `server/agents/reasoning.ts` |
+| **Proactive co-pilot** | Stockout and SLA-breach forecasts, courier delays and supplier restock run through a scan every 15 min (Cloud Scheduler); each alert carries a ready tool call that still needs a human yes | `server/copilot/` |
+| **Structured output (JSON mode)** on Gemini Flash (`gemini-3.5-flash`, `-lite` in Mumbai, `gemini-3.7-flash` global fallback) | Support triage, chat insights (every theme backed by a verified verbatim quote), smart replies, multilingual daily digest | `server/assist.ts`, `server/triage.ts`, `server/copilot/insights.ts` |
+| **Multimodal (vision)** | Product listing drafted from the cover photo | `server/listing.ts` |
+
+**Enterprise controls**
+- **Identity, not keys:** Cloud Run calls Vertex AI as its own service account (`roles/aiplatform.user`), so no model key ships
+  with the app. Database and chat secrets live in Secret Manager.
+- **Data residency and latency:** model, app and database all sit in Mumbai. Measured reply latency is p50 598 ms in hold-to-talk mode
+  ([VALIDATION.md](VALIDATION.md)).
+- **Human approval is enforced by the server, not the model:** writes go through one orchestrator (ownership, policy, idempotency,
+  audit, undo). **Critical** actions (refunds, cancellations, price changes, large purchase orders) need an on-screen tap; no spoken
+  "yes" and no agent can approve them.
+- **Billing and spend limits:** usage is billed to the project and capped by per-IP, concurrent-session and daily audio-minute limits.
+
+**Gemini Enterprise app:** the agent runs on Gemini via Vertex AI. It is not yet published as an agent inside the Gemini Enterprise
+app; that integration is the next step, once our trial is enabled.
+
 ## 1. Target user and setting
 An independent seller on an Indian marketplace (handmade goods, D2C, home business) packing orders at a counter, a spare room or a small
 godown. Hands are busy, phone or laptop sits on a shelf, the room is noisy (machines, street, family), and the seller speaks Hindi,
@@ -52,11 +80,9 @@ Nexconn order chat -> spoken confirmation, transcript, action timeline and Activ
 | Support | Reply drafts grounded in the order record | Gemini Flash | Agent edits and sends |
 | Owner, team, customers | Daily digest in English, Hindi, Tamil, Hinglish | Gemini Flash | Read-only, from database facts |
 
-**Resilience:** every Gemini call (voice and text) draws from a key pool (`GEMINI_API_KEY`, `GEMINI_API_KEY_BACKUP`,
-`GEMINI_API_KEY_BACKUP_2` … `_9`). Calls rotate their starting key so load and quota spread across keys, fail over to the next key
-when one is rejected or out of quota, and rest a failing key (10 min rejected, 2 min quota) so later calls skip it. Text features also
-fall back across models (configured, newest Flash, `gemini-flash-latest`), so a retired or busy model does not take a feature down.
-The pre-demo check tests every key by slot, never showing key values.
+**Resilience:** voice and text calls go to Vertex AI in Mumbai first. Text features then fall back to `-lite` and a global
+Flash model, so a busy or retired model does not take a feature down. If Vertex AI is unreachable, calls fall back to a pool of
+API keys that rotate, fail over and rest a failing key. The pre-demo check tests Vertex AI and every key, never showing key values.
 
 ## 4. Commercial viability
 The ROI case is built from per-workflow unit numbers this app measures itself, multiplied by business inputs you set.
@@ -88,13 +114,19 @@ result here:
 **Language coverage [MEASURED]:** Hindi, Hinglish, English and Tamil/Tanglish scenarios pass with real Gemini speech (Tamil drafted
 customer message in Tamil script). Other Indic languages are untested and should be listed as "to validate" until tested.
 
-## Measured results (synthetic speech, this machine)
-See `SCENARIO_RESULTS.md`. Pass counts vary between runs (observed 3/5 to 5/5 before the Tamil case was added); first reply after
-end of speech is roughly 0.9 to 2 s, not consistently sub-second. Speech was synthesized by Gemini, not recorded from people.
+## Measured results (the seller's own recordings, deployed stack)
+See [VALIDATION.md](VALIDATION.md): 196 real-voice cases on Cloud Run + Vertex AI in Mumbai, with real godown, market and TV noise.
+- Clean speech: 27/28 handled correctly. With background noise at 10 and 5 dB SNR, hold-to-talk mode: 26/28.
+- Reply latency: p50 598 ms / p95 1,287 ms (hold-to-talk); p50 980 ms / p95 1,648 ms (automatic turn detection, which includes a
+  deliberate 600 ms pause so mid-sentence corrections work).
+- **Wrong changes executed: 0 of 196.** The two wrong proposals stopped at the approval step.
+
+The earlier synthetic-speech runs are in `SCENARIO_RESULTS.md`.
 
 ## Known limits (state them)
-- Latency not consistently sub-second; multi-tool requests are slower.
-- Test audio is synthetic; real-microphone and real-noise testing is manual.
+- Sub-second at the median, not at p95; multi-tool requests are slower.
+- With background noise as loud as the seller (0 dB SNR), accuracy drops to 68% even in hold-to-talk mode.
+- Supplier and courier are simulated behind pluggable connectors (`server/copilot/connectors.ts`).
 - Demo orders other than 1042 and 1050 have no chat room, so messages for them are recorded but not delivered.
 - Cost excludes text tokens and hosting. Time saved uses an assumed baseline.
 - Single server instance (in-memory session caps).

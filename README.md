@@ -6,6 +6,23 @@ goes wrong, a support agent joins the *same* conversation with its full history 
 
 Built on the **Nexconn Chat SDK** (`@nexconn/chat` 26.2.1) and **Call SDK** (`@nexconn/call` 26.2.1).
 
+## Built with Gemini on Google Cloud
+
+**Live:** https://shopbridge-122962889142.asia-south1.run.app (Cloud Run, Mumbai)
+
+- **Gemini Live on Vertex AI** (`gemini-3.8-live`, Mumbai) powers a seller voice agent that speaks Hindi, Hinglish, Tamil and English.
+  It uses **function calling** for orders, returns, stock, offers, purchase orders and refunds.
+- **Agentic design:** a Gemini Supervisor coordinates specialist agents, and a proactive co-pilot forecasts stockouts and SLA breaches
+  (Cloud Scheduler scan every 15 min). Every proposal carries a reasoning trace.
+- **Gemini Flash** (JSON mode and vision) handles support triage, chat insights backed by verified quotes, smart replies, listings drafted
+  from photos and a multilingual digest.
+- **Safety:** Gemini proposes and the server decides. Every write needs a human yes, and critical actions need an on-screen tap.
+  Across 196 real-voice tests, **0 wrong changes** were executed.
+- **Google Cloud:** Cloud Run, Cloud SQL (Postgres 18), Vertex AI through a service account (no model key in the app), Secret Manager,
+  Cloud Scheduler and Artifact Registry.
+
+Details: [docs/voiceops/SUBMISSION.md](docs/voiceops/SUBMISSION.md) · Measured results: [docs/voiceops/VALIDATION.md](docs/voiceops/VALIDATION.md)
+
 ## Nexconn features used
 
 | Feature | Nexconn API |
@@ -83,7 +100,9 @@ Tests never read `.env` and refuse any database that is not on localhost with a 
 
 ## Deploy
 
-See `RENDER.md`. `render.yaml` creates the Render web service and Postgres database. Do not put secrets in git.
+Production runs on **Google Cloud**: Cloud Run service `shopbridge` in `asia-south1`, built from the `Dockerfile` and pushed to
+Artifact Registry, with Cloud SQL Postgres and Secret Manager. `RENDER.md` / `render.yaml` describe the earlier Render setup and are
+kept for reference. Do not put secrets in git.
 
 ## Safety
 
